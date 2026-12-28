@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0e1116" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="调音器" />
+  <title>音箱调音器</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icons/icon-180.png" />
+  <link rel="icon" type="image/png" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="top">
+    <h1>音箱调音器</h1>
+    <select id="profileSelect" aria-label="配置"></select>
+  </header>
+
+  <main>
+    <!-- ================= 测量 ================= -->
+    <section id="tab-measure" class="tab active">
+      <div class="card">
+        <canvas id="measurePlot" class="plot"></canvas>
+        <div class="legend" id="measureLegend"></div>
+        <div class="meter"><div id="meterBar"></div><span id="meterText">麦克风未开</span></div>
+      </div>
+
+      <div class="card">
+        <label class="lbl">测试音从哪里播放</label>
+        <div class="seg" id="sourceSeg">
+          <button data-v="internal" class="on">这台手机<small>蓝牙、CarPlay 或音频线</small></button>
+          <button data-v="external">另一台设备<small>例如笔记本的「信号」页</small></button>
+        </div>
+        <div id="internalOpts">
+          <label class="lbl">声道</label>
+          <div class="seg small" id="channelSeg">
+            <button data-v="both" class="on">双声道</button>
+            <button data-v="left">左</button>
+            <button data-v="right">右</button>
+          </div>
+          <label class="lbl">信号电平 <span id="levelVal"></span></label>
+          <input type="range" id="levelSlider" min="-30" max="0" step="1" value="-10" />
+        </div>
+        <div class="row">
+          <div>
+            <label class="lbl">测量位置</label>
+            <input type="text" id="posName" value="驾驶位耳位" />
+          </div>
+          <div>
+            <label class="lbl">时长</label>
+            <select id="durSelect">
+              <option value="5">5 秒</option>
+              <option value="8" selected>8 秒</option>
+              <option value="15">15 秒</option>
+            </select>
+          </div>
+        </div>
+        <button id="startBtn" class="big">开始测量</button>
+        <p id="status" class="status">把音量调到平时听歌的大小，手机举到耳朵所在的位置，然后点「开始测量」。</p>
+      </div>
+
+      <div class="card">
+        <h2>测量记录 <small id="measCount"></small></h2>
+        <ul id="measList" class="list"></ul>
+        <p class="hint">在头部周围略微不同的位置测 3–5 次。多次测量会取平均，比单点测量得到的 EQ 更可靠。</p>
+      </div>
+    </section>
+
+    <!-- ================= EQ ================= -->
+    <section id="tab-eq" class="tab">
+      <div class="card">
+        <canvas id="eqPlot" class="plot"></canvas>
+        <div class="legend">
+          <span><i style="background:#8b97a8"></i>实测</span>
+          <span><i style="background:#f5c542"></i>目标</span>
+          <span><i style="background:#4ade80"></i>EQ 后</span>
+        </div>
+        <div class="seg small" id="predSeg">
+          <button data-v="spotify" class="on">Spotify</button>
+          <button data-v="apo">Equalizer APO</button>
+          <button data-v="car">车载</button>
+        </div>
+        <p id="eqEmpty" class="status">请先在「测量」页做一次测量。</p>
+      </div>
+
+      <div class="card">
+        <h2>目标音色</h2>
+        <select id="targetSelect"></select>
+        <label class="lbl">低频偏好 <span id="bassVal"></span></label>
+        <input type="range" id="bassSlider" min="-6" max="6" step="0.5" value="0" />
+        <label class="lbl">高频偏好 <span id="trebleVal"></span></label>
+        <input type="range" id="trebleSlider" min="-6" max="6" step="0.5" value="0" />
+        <details>
+          <summary>高级限制</summary>
+          <label class="lbl">最大提升量 <span id="boostVal"></span></label>
+          <input type="range" id="boostSlider" min="0" max="12" step="1" value="6" />
+          <p class="hint">衰减是安全的。大幅提升会白费功放功率，还可能让小喇叭失真。</p>
+          <div class="row">
+            <div>
+              <label class="lbl">最低校正频率</label>
+              <input type="number" id="lowInput" placeholder="自动" min="20" max="500" />
+            </div>
+            <div>
+              <label class="lbl">最高校正频率</label>
+              <input type="number" id="highInput" value="14000" min="2000" max="20000" />
+            </div>
+          </div>
+          <p class="hint" id="lowHint"></p>
+        </details>
+      </div>
+
+      <div class="card" id="spotifyCard">
+        <h2>Spotify 均衡器</h2>
+        <p class="hint">Spotify → 设置 → 播放 → 均衡器。任何音箱都能用，包括车里。把每个滑块拖到显示的值。</p>
+        <div id="spotifyBars" class="bars"></div>
+        <p class="hint" id="spotifyNote"></p>
+      </div>
+
+      <div class="card" id="apoCard">
+        <h2>Equalizer APO（笔记本）</h2>
+        <p class="hint">粘贴到 <code>C:\Program Files\EqualizerAPO\config\config.txt</code>，覆盖文件里的全部内容。</p>
+        <pre id="apoText"></pre>
+        <div class="row">
+          <button id="apoCopy">复制</button>
+          <button id="apoShare">分享</button>
+          <button id="apoDownload">下载</button>
+        </div>
+      </div>
+
+      <div class="card" id="carCard">
+        <h2>车载主机均衡器</h2>
+        <label class="lbl">频段布局</label>
+        <select id="carPreset">
+          <option value="iso10">10 段（31 Hz … 16 kHz）</option>
+          <option value="seven">7 段（63 … 16 kHz）</option>
+          <option value="five">5 段（60 … 12 kHz）</option>
+          <option value="three">低音 / 中音 / 高音</option>
+          <option value="custom">自定义…</option>
+        </select>
+        <label class="lbl">各频段频率（Hz，用逗号分隔）</label>
+        <input type="text" id="carBands" />
+        <div class="row">
+          <div><label class="lbl">最小 dB</label><input type="number" id="carMin" value="-10" /></div>
+          <div><label class="lbl">最大 dB</label><input type="number" id="carMax" value="10" /></div>
+          <div><label class="lbl">步进</label><input type="number" id="carStep" value="1" step="0.5" min="0.5" /></div>
+        </div>
+        <div id="carBars" class="bars"></div>
+      </div>
+    </section>
+
+    <!-- ================= 信号 ================= -->
+    <section id="tab-signal" class="tab">
+      <div class="card">
+        <h2>信号发生器</h2>
+        <p class="hint">在连着音箱的设备（比如你的笔记本）上打开这一页，同时把 iPhone 的测量来源选成「另一台设备」。</p>
+        <label class="lbl">电平 <span id="genLevelVal"></span></label>
+        <input type="range" id="genLevel" min="-30" max="0" step="1" value="-10" />
+        <div class="grid">
+          <button data-gen="both">粉红噪声<br><small>双声道</small></button>
+          <button data-gen="left">粉红噪声<br><small>仅左</small></button>
+          <button data-gen="right">粉红噪声<br><small>仅右</small></button>
+          <button data-gen="inphase">极性<br><small>同相</small></button>
+          <button data-gen="outphase">极性<br><small>反相</small></button>
+          <button data-gen="sweep">扫频<br><small>20 Hz → 20 kHz</small></button>
+        </div>
+        <button id="genStop" class="big danger">停止</button>
+        <p id="genStatus" class="status">没有在播放。</p>
+      </div>
+      <div class="card">
+        <h2>用耳朵就能做的检查</h2>
+        <ul class="tips">
+          <li><b>左 / 右：</b>声音应该只从对应的一侧出来。如果不是，说明接线或平衡反了。</li>
+          <li><b>极性：</b>「同相」听起来应该居中、饱满；「反相」应该发空、声场发散。如果正好相反，说明有一只喇叭接反了。</li>
+          <li><b>扫频：</b>注意听有没有嗡嗡声、饰板共振，以及某个音突然冒出来或消失。</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2>下载测试文件</h2>
+        <p class="hint">用于 U 盘或其他播放器播放。</p>
+        <div class="row">
+          <button id="dlPink">粉红噪声（60 秒）</button>
+          <button id="dlSweep">扫频（10 秒）</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 配置 ================= -->
+    <section id="tab-profiles" class="tab">
+      <div class="card">
+        <h2>配置</h2>
+        <ul id="profileList" class="list"></ul>
+        <div class="row">
+          <input type="text" id="newProfName" placeholder="新配置名称" />
+          <select id="newProfKind">
+            <option value="car">车载</option>
+            <option value="laptop">笔记本</option>
+            <option value="other">其他</option>
+          </select>
+        </div>
+        <button id="newProfBtn">添加配置</button>
+      </div>
+      <div class="card">
+        <h2>备份</h2>
+        <div class="row">
+          <button id="exportBtn">导出全部</button>
+          <label class="filebtn">导入<input type="file" id="importFile" accept="application/json" /></label>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 帮助 ================= -->
+    <section id="tab-help" class="tab">
+      <div class="card">
+        <h2>🚗 调车载音响</h2>
+        <ol class="tips">
+          <li>尽量用<b>音频线 / 有线 CarPlay</b> 连接 iPhone（蓝牙也能用，但开着麦克风时可能切到通话音质）。</li>
+          <li>把车机的 EQ、低音/高音、响度补偿和各种「音效」全部调到<b>平直 / 关闭</b>。平衡和前后声场居中。Spotify 的 EQ 关闭。</li>
+          <li>熄火（或怠速），关窗关门，空调风量调小。</li>
+          <li>配置选「车载」。测量页 →「这台手机」。音量从<b>小</b>开始，慢慢加大到电平表进入绿色区域。</li>
+          <li>手机举到驾驶位耳高，麦克风（手机底部）朝前。测 3–5 次，每次把手机挪动约 10 厘米。</li>
+          <li>EQ 页：把数值填进车机 EQ <b>或者</b> Spotify EQ（二选一，不要两个都填）。</li>
+          <li>开着 EQ 再测一次验证结果，然后按口味微调低频/高频偏好。</li>
+        </ol>
+      </div>
+      <div class="card">
+        <h2>💻 调笔记本音箱</h2>
+        <ol class="tips">
+          <li>在笔记本上打开同一个网站 →「信号」页。</li>
+          <li>iPhone 上：配置选「笔记本」，测量页 →「另一台设备」。</li>
+          <li>笔记本：用正常音量点「粉红噪声 双声道」。</li>
+          <li>iPhone：举到你平时用笔记本时头所在的位置（屏幕前方约 50 厘米），测 3 次。</li>
+          <li>EQ 页 → Equalizer APO → 分享/复制文本，粘贴到笔记本的配置文件里。</li>
+        </ol>
+      </div>
+      <div class="card">
+        <h2>须知</h2>
+        <ul class="tips">
+          <li>关掉 iPhone 的静音模式，否则手机可能不出测试音。</li>
+          <li>iPhone 麦克风在约 50 Hz 到 14 kHz 之间比较准，超出这个范围 App 会保守处理。</li>
+          <li>曲线里灰色的部分表示太接近环境底噪、不可信，已被忽略。</li>
+          <li>EQ 只能修音色，修不了失真。如果喇叭有异响，请降低低频，不要提升。</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabs">
+    <button data-tab="measure" class="on"><span>🎙️</span>测量</button>
+    <button data-tab="eq"><span>🎚️</span>EQ</button>
+    <button data-tab="signal"><span>🔊</span>信号</button>
+    <button data-tab="profiles"><span>📁</span>配置</button>
+    <button data-tab="help"><span>❔</span>帮助</button>
+  </nav>
+
+  <div id="toast"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
